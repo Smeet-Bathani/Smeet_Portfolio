@@ -1,0 +1,2392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smeet Bathani | Embedded Firmware Engineer</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500;600;700&family=Syne:wght@400;500;600;700;800&display=swap');
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg-primary: #0a0a0b;
+  --bg-secondary: #111113;
+  --bg-tertiary: #1a1a1d;
+  --copper: #c87533;
+  --copper-bright: #e8943a;
+  --copper-dim: #8b5e3c;
+  --solder: #c0c0c0;
+  --pcb-green: #1a472a;
+  --pcb-green-bright: #2d7a4a;
+  --led-red: #ff2d2d;
+  --led-green: #00ff6a;
+  --led-blue: #4da6ff;
+  --led-amber: #ffb800;
+  --text-primary: #e8e6e3;
+  --text-secondary: #8a8a8a;
+  --text-dim: #555;
+  --terminal-green: #00ff6a;
+  --terminal-amber: #ffb800;
+  --signal-cyan: #00e5ff;
+  --danger: #ff3e3e;
+  --font-mono: 'IBM Plex Mono', 'JetBrains Mono', monospace;
+  --font-display: 'Syne', sans-serif;
+  --font-body: 'Space Grotesk', sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--copper-dim) var(--bg-primary);
+}
+
+body {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  overflow-x: hidden;
+  cursor: none;
+}
+
+/* ═══════════════════════════════════════════
+   CUSTOM CURSOR - LOGIC PROBE
+   ═══════════════════════════════════════════ */
+#cursor-probe {
+  position: fixed;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+  z-index: 100000;
+  mix-blend-mode: difference;
+  transition: transform 0.1s ease;
+}
+#cursor-probe .probe-tip {
+  width: 6px;
+  height: 6px;
+  background: var(--signal-cyan);
+  border-radius: 50%;
+  box-shadow: 0 0 10px var(--signal-cyan), 0 0 20px var(--signal-cyan);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  transition: all 0.15s ease;
+}
+#cursor-probe .probe-ring {
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(0, 229, 255, 0.4);
+  border-radius: 50%;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  transition: all 0.2s ease;
+}
+#cursor-probe.hovering .probe-tip {
+  width: 4px;
+  height: 4px;
+  background: var(--led-amber);
+  box-shadow: 0 0 15px var(--led-amber), 0 0 30px var(--led-amber);
+}
+#cursor-probe.hovering .probe-ring {
+  width: 30px;
+  height: 30px;
+  border-color: var(--led-amber);
+}
+#cursor-probe .waveform {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: 0;
+  height: 2px;
+  background: var(--signal-cyan);
+  transition: width 0.2s ease;
+  opacity: 0;
+}
+#cursor-probe.hovering .waveform {
+  width: 25px;
+  opacity: 1;
+}
+
+/* ═══════════════════════════════════════════
+   BOOT SEQUENCE PRELOADER
+   ═══════════════════════════════════════════ */
+#bootloader {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 40px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--terminal-green);
+  transition: opacity 0.3s ease;
+  overflow: hidden;
+}
+#bootloader::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0, 255, 106, 0.02) 2px,
+    rgba(0, 255, 106, 0.02) 4px
+  );
+  pointer-events: none;
+}
+#bootloader .scanline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: rgba(0, 255, 106, 0.1);
+  animation: scanline 3s linear infinite;
+}
+@keyframes scanline {
+  0% { top: 0; }
+  100% { top: 100%; }
+}
+#boot-log {
+  max-height: 80vh;
+  overflow: hidden;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+#boot-log .boot-ok { color: var(--led-green); }
+#boot-log .boot-warn { color: var(--led-amber); }
+#boot-log .boot-info { color: var(--text-secondary); }
+#boot-log .boot-header { color: var(--copper-bright); font-weight: 700; }
+#bootloader.crack {
+  animation: crackOpen 0.8s ease-in forwards;
+}
+@keyframes crackOpen {
+  0% { clip-path: inset(0 0 0 0); }
+  30% { clip-path: inset(0 0 0 0); filter: brightness(2); }
+  100% { clip-path: inset(50% 0 50% 0); opacity: 0; }
+}
+
+/* ═══════════════════════════════════════════
+   HEX READOUTS (CORNER DATA)
+   ═══════════════════════════════════════════ */
+.hex-readout {
+  position: fixed;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 1px;
+  z-index: 100;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1s ease;
+}
+.hex-readout.visible { opacity: 0.4; }
+#hex-tl { top: 15px; left: 15px; }
+#hex-tr { top: 15px; right: 15px; text-align: right; }
+#hex-bl { bottom: 15px; left: 15px; }
+#hex-br { bottom: 15px; right: 15px; text-align: right; }
+
+/* ═══════════════════════════════════════════
+   SOUND TOGGLE
+   ═══════════════════════════════════════════ */
+#sound-toggle {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 1000;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--text-dim);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 6px 10px;
+  cursor: none;
+  transition: all 0.2s ease;
+  opacity: 0;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+#sound-toggle:hover { border-color: var(--copper); color: var(--copper); }
+#sound-toggle.visible { opacity: 1; }
+
+/* ═══════════════════════════════════════════
+   NAVIGATION
+   ═══════════════════════════════════════════ */
+#main-nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  padding: 20px 40px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  backdrop-filter: blur(20px);
+  background: rgba(10, 10, 11, 0.6);
+  border-bottom: 1px solid rgba(200, 117, 51, 0.1);
+  transform: translateY(-100%);
+  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#main-nav.visible { transform: translateY(0); }
+.nav-logo {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--copper-bright);
+  letter-spacing: 2px;
+}
+.nav-logo .blink { animation: blink 1s step-end infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.nav-links {
+  display: flex;
+  gap: 30px;
+  list-style: none;
+}
+.nav-links a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  position: relative;
+  transition: color 0.3s ease;
+  cursor: none;
+}
+.nav-links a:hover { color: var(--copper-bright); }
+.nav-links a::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: 0;
+  width: 0;
+  height: 1px;
+  background: var(--copper);
+  transition: width 0.3s ease;
+}
+.nav-links a:hover::after { width: 100%; }
+.nav-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+}
+.status-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--led-green);
+  box-shadow: 0 0 6px var(--led-green);
+  animation: pulse-led 2s ease-in-out infinite;
+}
+@keyframes pulse-led {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* ═══════════════════════════════════════════
+   PCB TRACE BACKGROUND
+   ═══════════════════════════════════════════ */
+.pcb-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.06;
+  background-image:
+    linear-gradient(var(--copper-dim) 1px, transparent 1px),
+    linear-gradient(90deg, var(--copper-dim) 1px, transparent 1px),
+    linear-gradient(var(--copper-dim) 0.5px, transparent 0.5px),
+    linear-gradient(90deg, var(--copper-dim) 0.5px, transparent 0.5px);
+  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+}
+
+/* ═══════════════════════════════════════════
+   MAIN CONTENT
+   ═══════════════════════════════════════════ */
+#main-content {
+  opacity: 0;
+  transition: opacity 1s ease;
+}
+#main-content.visible { opacity: 1; }
+
+/* ═══════════════════════════════════════════
+   HERO SECTION
+   ═══════════════════════════════════════════ */
+#hero {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 80px;
+  position: relative;
+  overflow: hidden;
+}
+#hero canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.hero-content {
+  position: relative;
+  z-index: 2;
+}
+.hero-pretitle {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--copper);
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  margin-bottom: 20px;
+  opacity: 0;
+  transform: translateY(20px);
+}
+.hero-title {
+  font-family: var(--font-display);
+  font-size: clamp(48px, 8vw, 120px);
+  font-weight: 800;
+  line-height: 0.95;
+  margin-bottom: 30px;
+  opacity: 0;
+  transform: translateY(40px);
+}
+.hero-title .line1 { color: var(--text-primary); }
+.hero-title .line2 {
+  color: transparent;
+  -webkit-text-stroke: 1.5px var(--copper);
+  display: block;
+}
+.hero-title .line3 {
+  color: var(--copper-bright);
+  display: block;
+  font-size: 0.4em;
+  font-weight: 500;
+  font-family: var(--font-mono);
+  -webkit-text-stroke: 0;
+  letter-spacing: 6px;
+  margin-top: 15px;
+}
+.hero-subtitle {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--text-secondary);
+  max-width: 500px;
+  line-height: 1.8;
+  opacity: 0;
+  transform: translateY(20px);
+}
+.hero-subtitle .highlight { color: var(--signal-cyan); }
+.hero-register-block {
+  margin-top: 40px;
+  display: flex;
+  gap: 20px;
+  opacity: 0;
+  transform: translateY(20px);
+}
+.register-chip {
+  background: var(--bg-tertiary);
+  border: 1px solid rgba(200, 117, 51, 0.2);
+  padding: 12px 18px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  position: relative;
+  overflow: hidden;
+}
+.register-chip .reg-label {
+  color: var(--text-dim);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  margin-bottom: 4px;
+}
+.register-chip .reg-value { color: var(--led-green); }
+.register-chip::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 100%;
+  background: var(--copper);
+}
+.hero-scroll-indicator {
+  position: absolute;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  opacity: 0;
+  animation: fadeInUp 1s ease 3.5s forwards;
+}
+.scroll-line {
+  width: 1px;
+  height: 40px;
+  background: linear-gradient(to bottom, var(--copper), transparent);
+  animation: scrollPulse 2s ease-in-out infinite;
+}
+@keyframes scrollPulse {
+  0%, 100% { transform: scaleY(1); opacity: 1; }
+  50% { transform: scaleY(0.5); opacity: 0.3; }
+}
+@keyframes fadeInUp {
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+/* ═══════════════════════════════════════════
+   SECTION COMMON
+   ═══════════════════════════════════════════ */
+.section {
+  padding: 120px 80px;
+  position: relative;
+}
+.section-header {
+  margin-bottom: 80px;
+}
+.section-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--copper);
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  margin-bottom: 15px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.section-tag::before {
+  content: '';
+  width: 30px;
+  height: 1px;
+  background: var(--copper);
+}
+.section-title {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 5vw, 56px);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+/* ═══════════════════════════════════════════
+   ABOUT / SKILLS - SILICON DIVE
+   ═══════════════════════════════════════════ */
+#about {
+  background: linear-gradient(180deg, var(--bg-primary) 0%, rgba(26, 71, 42, 0.08) 50%, var(--bg-primary) 100%);
+}
+.about-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 80px;
+  align-items: start;
+}
+.about-text {
+  font-size: 16px;
+  line-height: 1.9;
+  color: var(--text-secondary);
+}
+.about-text p { margin-bottom: 20px; }
+.about-text strong { color: var(--text-primary); font-weight: 500; }
+
+/* Skill Blocks - Functional MCU Blocks */
+.skill-blocks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.skill-block {
+  background: var(--bg-secondary);
+  border: 1px solid rgba(200, 117, 51, 0.1);
+  padding: 20px;
+  position: relative;
+  overflow: hidden;
+  cursor: none;
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.skill-block:hover {
+  border-color: var(--copper);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 30px rgba(200, 117, 51, 0.1);
+}
+.skill-block::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--copper), transparent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.skill-block:hover::before { opacity: 1; }
+.skill-block .skill-icon {
+  font-size: 10px;
+  color: var(--copper);
+  font-family: var(--font-mono);
+  margin-bottom: 8px;
+  letter-spacing: 1px;
+}
+.skill-block .skill-name {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+.skill-block .skill-detail {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  line-height: 1.5;
+}
+.skill-block .skill-trace {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  height: 2px;
+  background: var(--copper-bright);
+  transition: width 0.6s ease;
+  box-shadow: 0 0 10px var(--copper-bright);
+}
+.skill-block:hover .skill-trace { width: 100%; }
+
+/* ═══════════════════════════════════════════
+   PROJECTS - INTERACTIVE DATA STREAMS
+   ═══════════════════════════════════════════ */
+#projects {
+  background: var(--bg-primary);
+}
+.project-item {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 60px;
+  margin-bottom: 120px;
+  align-items: center;
+  opacity: 0;
+  transform: translateY(60px);
+  transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.project-item.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.project-item:nth-child(even) { direction: rtl; }
+.project-item:nth-child(even) > * { direction: ltr; }
+.project-info {
+  padding: 20px 0;
+}
+.project-number {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--copper-dim);
+  letter-spacing: 3px;
+  margin-bottom: 15px;
+}
+.project-name {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3vw, 42px);
+  font-weight: 700;
+  margin-bottom: 20px;
+  line-height: 1.15;
+}
+.project-desc {
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.8;
+  margin-bottom: 25px;
+}
+.project-tech {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tech-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 5px 12px;
+  border: 1px solid var(--text-dim);
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  transition: all 0.3s ease;
+}
+.tech-tag:hover {
+  border-color: var(--copper);
+  color: var(--copper);
+  background: rgba(200, 117, 51, 0.05);
+}
+
+/* Project Simulation Panels */
+.project-sim {
+  background: var(--bg-secondary);
+  border: 1px solid rgba(200, 117, 51, 0.15);
+  aspect-ratio: 4/3;
+  position: relative;
+  overflow: hidden;
+}
+.sim-header {
+  padding: 10px 15px;
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid rgba(200, 117, 51, 0.1);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  display: flex;
+  justify-content: space-between;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.sim-header .sim-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sim-header .sim-led {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--led-green);
+  box-shadow: 0 0 4px var(--led-green);
+}
+.sim-body {
+  padding: 20px;
+  height: calc(100% - 36px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+.sim-body canvas {
+  width: 100%;
+  height: 100%;
+}
+
+/* FOTA Flash Sim */
+.fota-sim .flash-grid {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  gap: 2px;
+  width: 100%;
+  height: 70%;
+}
+.flash-cell {
+  background: var(--bg-tertiary);
+  border: 1px solid rgba(200, 117, 51, 0.05);
+  transition: all 0.15s ease;
+}
+.flash-cell.written {
+  background: var(--copper);
+  box-shadow: 0 0 4px rgba(200, 117, 51, 0.3);
+  border-color: var(--copper-bright);
+}
+.flash-cell.verified {
+  background: var(--pcb-green-bright);
+  box-shadow: 0 0 4px rgba(0, 255, 106, 0.2);
+  border-color: var(--led-green);
+}
+.flash-cell.error {
+  background: var(--danger);
+  box-shadow: 0 0 8px rgba(255, 62, 62, 0.4);
+  animation: flashError 0.3s ease infinite;
+}
+@keyframes flashError {
+  50% { opacity: 0.5; }
+}
+.fota-progress {
+  width: 100%;
+  margin-top: 15px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.fota-progress-bar {
+  flex: 1;
+  height: 3px;
+  background: var(--bg-tertiary);
+  position: relative;
+  overflow: hidden;
+}
+.fota-progress-fill {
+  height: 100%;
+  background: var(--copper);
+  width: 0%;
+  transition: width 0.3s ease;
+}
+.fota-progress-text {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  min-width: 40px;
+  text-align: right;
+}
+
+/* CAN Bus Sim */
+.can-sim .can-stream {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+}
+.can-packet {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+  animation: streamPacket 4s linear infinite;
+  opacity: 0.7;
+}
+@keyframes streamPacket {
+  0% { transform: translateX(-100%); opacity: 0; }
+  10% { opacity: 0.7; }
+  90% { opacity: 0.7; }
+  100% { transform: translateX(calc(100vw)); opacity: 0; }
+}
+
+/* IMU Cube */
+.imu-sim canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* ePWM Waveform Sim */
+.epwm-sim canvas { width: 100% !important; height: 100% !important; }
+
+/* Kernel Log Sim */
+.kernel-sim .kernel-log {
+  width: 100%; height: 100%; overflow: hidden;
+  font-family: var(--font-mono); font-size: 10px; line-height: 1.5;
+  display: flex; flex-direction: column; justify-content: flex-end;
+}
+.kernel-sim .klog-line {
+  opacity: 0; animation: klogFade 0.3s ease forwards;
+  white-space: nowrap;
+}
+@keyframes klogFade { to { opacity: 0.8; } }
+
+/* LiDAR Radar Sim */
+.lidar-sim canvas { width: 100% !important; height: 100% !important; }
+
+/* ═══════════════════════════════════════════
+   EXPERIENCE TIMELINE
+   ═══════════════════════════════════════════ */
+#experience {
+  background: linear-gradient(180deg, var(--bg-primary) 0%, var(--bg-secondary) 100%);
+}
+.timeline {
+  position: relative;
+  padding-left: 60px;
+}
+.timeline::before {
+  content: '';
+  position: absolute;
+  left: 20px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: linear-gradient(to bottom, transparent, var(--copper), var(--copper), transparent);
+}
+.timeline-item {
+  position: relative;
+  margin-bottom: 60px;
+  opacity: 0;
+  transform: translateX(-30px);
+  transition: all 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.timeline-item.visible {
+  opacity: 1;
+  transform: translateX(0);
+}
+.timeline-item::before {
+  content: '';
+  position: absolute;
+  left: -46px;
+  top: 8px;
+  width: 10px;
+  height: 10px;
+  background: var(--bg-primary);
+  border: 2px solid var(--copper);
+  transform: rotate(45deg);
+  transition: all 0.3s ease;
+}
+.timeline-item:hover::before {
+  background: var(--copper);
+  box-shadow: 0 0 15px rgba(200, 117, 51, 0.4);
+}
+.timeline-date {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--copper);
+  letter-spacing: 2px;
+  margin-bottom: 8px;
+}
+.timeline-role {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.timeline-company {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 15px;
+}
+.timeline-desc {
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1.7;
+  max-width: 600px;
+}
+
+/* ═══════════════════════════════════════════
+   CONTACT
+   ═══════════════════════════════════════════ */
+#contact {
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 120px 80px;
+}
+.contact-cta {
+  font-family: var(--font-display);
+  font-size: clamp(36px, 5vw, 64px);
+  font-weight: 700;
+  margin-bottom: 30px;
+  line-height: 1.15;
+}
+.contact-cta .copper { color: var(--copper-bright); }
+.contact-links {
+  display: flex;
+  gap: 30px;
+  flex-wrap: wrap;
+}
+.contact-link {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 12px 24px;
+  border: 1px solid var(--text-dim);
+  transition: all 0.3s ease;
+  cursor: none;
+  position: relative;
+  overflow: hidden;
+}
+.contact-link::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--copper);
+  transform: translateX(-101%);
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: -1;
+}
+.contact-link:hover {
+  color: var(--bg-primary);
+  border-color: var(--copper);
+}
+.contact-link:hover::before { transform: translateX(0); }
+
+/* ═══════════════════════════════════════════
+   FOOTER
+   ═══════════════════════════════════════════ */
+footer {
+  padding: 30px 80px;
+  border-top: 1px solid rgba(200, 117, 51, 0.1);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* ═══════════════════════════════════════════
+   HIDDEN TERMINAL (EASTER EGG)
+   ═══════════════════════════════════════════ */
+#hidden-terminal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50vh;
+  background: rgba(0, 0, 0, 0.95);
+  backdrop-filter: blur(20px);
+  z-index: 99998;
+  transform: translateY(-100%);
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  border-bottom: 2px solid var(--copper);
+  padding: 20px 30px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--terminal-green);
+  display: flex;
+  flex-direction: column;
+}
+#hidden-terminal.open { transform: translateY(0); }
+.terminal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 15px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--text-dim);
+}
+.terminal-header span {
+  font-size: 11px;
+  color: var(--text-dim);
+  letter-spacing: 2px;
+}
+.terminal-output {
+  flex: 1;
+  overflow-y: auto;
+  margin-bottom: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.terminal-output .cmd { color: var(--copper-bright); }
+.terminal-output .result { color: var(--terminal-green); }
+.terminal-output .error { color: var(--danger); }
+.terminal-input-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.terminal-prompt {
+  color: var(--copper);
+  white-space: nowrap;
+}
+#terminal-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--terminal-green);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  caret-color: var(--terminal-green);
+}
+
+/* ═══════════════════════════════════════════
+   SCROLL REVEAL ANIMATIONS
+   ═══════════════════════════════════════════ */
+.reveal {
+  opacity: 0;
+  transform: translateY(40px);
+  transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.reveal.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.reveal-delay-1 { transition-delay: 0.1s; }
+.reveal-delay-2 { transition-delay: 0.2s; }
+.reveal-delay-3 { transition-delay: 0.3s; }
+.reveal-delay-4 { transition-delay: 0.4s; }
+
+/* ═══════════════════════════════════════════
+   RESPONSIVE
+   ═══════════════════════════════════════════ */
+@media (max-width: 900px) {
+  #hero { padding: 0 30px; }
+  .section { padding: 80px 30px; }
+  .about-grid { grid-template-columns: 1fr; gap: 40px; }
+  .project-item { grid-template-columns: 1fr; gap: 30px; }
+  .project-item:nth-child(even) { direction: ltr; }
+  .skill-blocks { grid-template-columns: 1fr; }
+  #main-nav { padding: 15px 20px; }
+  .nav-links { gap: 15px; }
+  .nav-links a { font-size: 10px; }
+  footer { padding: 20px 30px; flex-direction: column; gap: 10px; }
+  #contact { padding: 80px 30px; }
+  .hero-register-block { flex-direction: column; }
+  .hex-readout { display: none; }
+  .nav-status { display: none; }
+}
+@media (max-width: 600px) {
+  .nav-links { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- Custom Cursor -->
+<div id="cursor-probe">
+  <div class="probe-tip"></div>
+  <div class="probe-ring"></div>
+  <div class="waveform"></div>
+</div>
+
+<!-- Hex Readouts -->
+<div class="hex-readout" id="hex-tl">0x00000000</div>
+<div class="hex-readout" id="hex-tr">ADDR: 0x08000000</div>
+<div class="hex-readout" id="hex-bl">SP: 0x20018000</div>
+<div class="hex-readout" id="hex-br">PC: 0x00000000</div>
+
+<!-- Sound Toggle -->
+<button id="sound-toggle">SND: OFF</button>
+
+<!-- ═══════════════════════════════════════════
+     BOOT SEQUENCE
+     ═══════════════════════════════════════════ -->
+<div id="bootloader">
+  <div class="scanline"></div>
+  <div id="boot-log"></div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     HIDDEN TERMINAL (Press ~)
+     ═══════════════════════════════════════════ -->
+<div id="hidden-terminal">
+  <div class="terminal-header">
+    <span>SMEET_OS v2.0 — INTERACTIVE SHELL</span>
+    <span>Press ~ to close</span>
+  </div>
+  <div class="terminal-output" id="terminal-output">
+<span class="result">Welcome to Smeet's interactive terminal.
+Type 'help' for available commands.
+</span>
+  </div>
+  <div class="terminal-input-line">
+    <span class="terminal-prompt">smeet@terminal:~$</span>
+    <input type="text" id="terminal-input" autocomplete="off" spellcheck="false">
+  </div>
+</div>
+
+<!-- PCB Background -->
+<div class="pcb-bg"></div>
+
+<!-- ═══════════════════════════════════════════
+     NAVIGATION
+     ═══════════════════════════════════════════ -->
+<nav id="main-nav">
+  <div class="nav-logo">smeet<span class="blink">_</span></div><span>Press <kbd style="border:1px solid var(--text-dim);padding:1px 6px;font-size:10px;">~</kbd> for hidden terminal</span>
+  <ul class="nav-links">
+    <li><a href="#about">About</a></li>
+    <li><a href="#projects">Projects</a></li>
+    <li><a href="#experience">Experience</a></li>
+    <li><a href="#contact">Contact</a></li>
+  </ul>
+  <div class="nav-status">
+    <div class="status-led"></div>
+    <span>SYSTEM NOMINAL</span>
+  </div>
+</nav>
+
+<!-- ═══════════════════════════════════════════
+     MAIN CONTENT
+     ═══════════════════════════════════════════ -->
+<div id="main-content">
+
+  <!-- HERO -->
+  <section id="hero">
+    <canvas id="hero-canvas"></canvas>
+    <div class="hero-content">
+      <div class="hero-pretitle" id="hero-pretitle">// embedded firmware engineer</div>
+      <h1 class="hero-title" id="hero-title">
+        <span class="line1">SMEET BATHANI</span>
+        <span class="line2">BARE METAL</span>
+        <span class="line3">firmware · safety · motor control</span>
+      </h1>
+      <p class="hero-subtitle" id="hero-subtitle">
+        Safety-focused Embedded Firmware Engineer building
+        <span class="highlight">deterministic real-time systems</span>.
+        TI C2000 & ARM Cortex. MISRA-aligned firmware.
+        Watchdog supervision. FOC motor control. Bare metal.
+      </p>
+      <div class="hero-register-block" id="hero-registers">
+        <div class="register-chip">
+          <div class="reg-label">Stack Pointer</div>
+          <div class="reg-value" id="reg-sp">0x20018000</div>
+        </div>
+        <div class="register-chip">
+          <div class="reg-label">Program Counter</div>
+          <div class="reg-value" id="reg-pc">0x08000000</div>
+        </div>
+        <div class="register-chip">
+          <div class="reg-label">Status Register</div>
+          <div class="reg-value" id="reg-sr">0b10000000</div>
+        </div>
+      </div>
+    </div>
+    <div class="hero-scroll-indicator">
+      <div class="scroll-line"></div>
+      SCROLL
+    </div>
+  </section>
+
+  <!-- ABOUT / SKILLS -->
+  <section id="about" class="section">
+    <div class="section-header reveal">
+      <div class="section-tag">0x01 — About</div>
+      <h2 class="section-title">Inside the<br>Silicon Matrix</h2>
+    </div>
+    <div class="about-grid">
+      <div class="about-text reveal reveal-delay-1">
+        <p>
+          Safety-focused Embedded Firmware Engineer with hands-on experience in deterministic real-time systems on <strong>TI C2000</strong> and <strong>ARM Cortex</strong> microcontrollers. Strong background in low-level driver architecture, interrupt optimization, fault diagnostics, and high-speed control loops.
+        </p>
+        <p>
+          From engineering register-level <strong>ePWM, ADC, and GPIO drivers</strong> that reduced control loop latency from 307µs to 24µs, to delivering secure bootloaders with flash integrity checks and rollback-safe <strong>FOTA update strategies</strong> — I build the invisible infrastructure that makes electric vehicles move safely.
+        </p>
+        <p>
+          Experienced in writing <strong>MISRA-aligned firmware</strong> with watchdog supervision, communication monitoring, and robust fail-safe state machines. Every project starts with the datasheet and ends with rock-solid, field-tested code running on real hardware.
+        </p>
+      </div>
+      <div class="skill-blocks reveal reveal-delay-2">
+        <div class="skill-block" data-skill="can">
+          <div class="skill-icon">◈ PERIPHERAL</div>
+          <div class="skill-name">CAN / CAN-FD</div>
+          <div class="skill-detail">Timeout supervision, message validation, safe-state fallback, multi-node orchestration</div>
+          <div class="skill-trace"></div>
+        </div>
+        <div class="skill-block" data-skill="motor">
+          <div class="skill-icon">◈ CONTROL</div>
+          <div class="skill-name">ePWM / ADC / FOC</div>
+          <div class="skill-detail">Register-level drivers, CLA/TMU accelerators, 24µs control loops, Clarke/Park transforms</div>
+          <div class="skill-trace"></div>
+        </div>
+        <div class="skill-block" data-skill="spi">
+          <div class="skill-icon">◈ PERIPHERAL</div>
+          <div class="skill-name">SPI / I²C / UART / IPC</div>
+          <div class="skill-detail">DMA transfers, FIFO management, deterministic interrupt handling</div>
+          <div class="skill-trace"></div>
+        </div>
+        <div class="skill-block" data-skill="safety">
+          <div class="skill-icon">◈ SAFETY</div>
+          <div class="skill-name">MISRA-C / Fail-Safe</div>
+          <div class="skill-detail">Watchdog monitoring, fault detection, deterministic scheduling, safe-state machines</div>
+          <div class="skill-trace"></div>
+        </div>
+        <div class="skill-block" data-skill="c2000">
+          <div class="skill-icon">◈ MCU</div>
+          <div class="skill-name">TI C2000 F28379D</div>
+          <div class="skill-detail">Dual-core DSP, CLA co-processor, TMU hardware, linker scripts</div>
+          <div class="skill-trace"></div>
+        </div>
+        <div class="skill-block" data-skill="arm">
+          <div class="skill-icon">◈ MCU</div>
+          <div class="skill-name">STM32 / Renesas / Infineon</div>
+          <div class="skill-detail">STM32F4, RA8D1, Traveo CYT2B75, HAL abstraction layers</div>
+          <div class="skill-trace"></div>
+        </div>
+        <div class="skill-block" data-skill="flash">
+          <div class="skill-icon">◈ MEMORY</div>
+          <div class="skill-name">FOTA / Bootloaders</div>
+          <div class="skill-detail">Flash integrity, memory partitioning, rollback-safe OTA, sector erase</div>
+          <div class="skill-trace"></div>
+        </div>
+        <div class="skill-block" data-skill="debug">
+          <div class="skill-icon">◈ TOOLS</div>
+          <div class="skill-name">Debug & Validation</div>
+          <div class="skill-detail">JTAG, SWD, Trace, Logic Analyzer, Oscilloscope, Hardware bring-up</div>
+          <div class="skill-trace"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PROJECTS -->
+  <section id="projects" class="section">
+    <div class="section-header reveal">
+      <div class="section-tag">0x02 — Projects</div>
+      <h2 class="section-title">Interactive<br>Data Streams</h2>
+    </div>
+
+    <!-- Project 1: FOTA Bootloader -->
+    <div class="project-item" data-project="fota">
+      <div class="project-info">
+        <div class="project-number">PROJECT_01</div>
+        <h3 class="project-name">FOTA Bootloader<br>System</h3>
+        <p class="project-desc">
+          A three-stage, power-loss-resilient firmware update system. CAN reception feeds a 6912-byte batch buffer, writes to external SPI flash, then copies to internal flash with full CRC verification. Survives unexpected power loss at any stage.
+        </p>
+        <div class="project-tech">
+          <span class="tech-tag">C2000 F28379D</span>
+          <span class="tech-tag">CAN 2.0</span>
+          <span class="tech-tag">SPI Flash</span>
+          <span class="tech-tag">FreeRTOS</span>
+          <span class="tech-tag">Flash API</span>
+        </div>
+      </div>
+      <div class="project-sim fota-sim">
+        <div class="sim-header">
+          <span>FLASH_MEMORY_MAP</span>
+          <div class="sim-status">
+            <div class="sim-led"></div>
+            <span>PROGRAMMING</span>
+          </div>
+        </div>
+        <div class="sim-body">
+          <div class="flash-grid" id="fota-grid"></div>
+          <div class="fota-progress">
+            <div class="fota-progress-bar">
+              <div class="fota-progress-fill" id="fota-fill"></div>
+            </div>
+            <div class="fota-progress-text" id="fota-pct">0%</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Project 2: CAN Bus BMS -->
+    <div class="project-item" data-project="can">
+      <div class="project-info">
+        <div class="project-number">PROJECT_02</div>
+        <h3 class="project-name">CAN Bus BMS<br>Orchestrator</h3>
+        <p class="project-desc">
+          Dynamic CAN ID assignment state machine for multi-battery management. VB_CAN_BmsSlots[] as single source of truth, with discovery, heartbeat monitoring, and lowest-index-free-slot allocation. Handles hot-plug scenarios and duplicate device detection.
+        </p>
+        <div class="project-tech">
+          <span class="tech-tag">CAN 2.0</span>
+          <span class="tech-tag">State Machine</span>
+          <span class="tech-tag">Arbor Framework</span>
+          <span class="tech-tag">BMS</span>
+        </div>
+      </div>
+      <div class="project-sim can-sim">
+        <div class="sim-header">
+          <span>CAN_BUS_MONITOR</span>
+          <div class="sim-status">
+            <div class="sim-led"></div>
+            <span>LISTENING</span>
+          </div>
+        </div>
+        <div class="sim-body">
+          <div class="can-stream" id="can-stream"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Project 3: IMU Integration -->
+    <div class="project-item" data-project="imu">
+      <div class="project-info">
+        <div class="project-number">PROJECT_03</div>
+        <h3 class="project-name">BNO085 IMU<br>SPI Integration</h3>
+        <p class="project-desc">
+          6-DOF sensor fusion over SHTP protocol on SPI. Solved C2000-specific data alignment (left-justified 8-bit in 16-bit SPIRXBUF), INT pin handshaking, boot packet draining, and CS timing constraints. Cross-validated on STM32 Nucleo.
+        </p>
+        <div class="project-tech">
+          <span class="tech-tag">BNO085</span>
+          <span class="tech-tag">SPI / SHTP</span>
+          <span class="tech-tag">C2000</span>
+          <span class="tech-tag">STM32</span>
+          <span class="tech-tag">Sensor Fusion</span>
+        </div>
+      </div>
+      <div class="project-sim imu-sim">
+        <div class="sim-header">
+          <span>IMU_ORIENTATION_3D</span>
+          <div class="sim-status">
+            <div class="sim-led"></div>
+            <span>STREAMING</span>
+          </div>
+        </div>
+        <div class="sim-body">
+          <canvas id="imu-canvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Project 4: FOC Motor Control -->
+    <div class="project-item" data-project="foc">
+      <div class="project-info">
+        <div class="project-number">PROJECT_04</div>
+        <h3 class="project-name">FOC Motor<br>Control System</h3>
+        <p class="project-desc">
+          Architected complete bare-metal firmware for TI C2000 F28379D Motor Control Unit. Engineered register-level ePWM, ADC, GPIO drivers reducing control loop latency from 307µs to 24µs (12.8x acceleration). Leveraged CLA and TMU hardware accelerators for bounded FOC execution.
+        </p>
+        <div class="project-tech">
+          <span class="tech-tag">C2000 F28379D</span>
+          <span class="tech-tag">FOC</span>
+          <span class="tech-tag">ePWM</span>
+          <span class="tech-tag">CLA / TMU</span>
+          <span class="tech-tag">Clarke/Park</span>
+        </div>
+      </div>
+      <div class="project-sim epwm-sim">
+        <div class="sim-header">
+          <span>ePWM_WAVEFORM_GEN</span>
+          <div class="sim-status">
+            <div class="sim-led"></div>
+            <span>FOC ACTIVE</span>
+          </div>
+        </div>
+        <div class="sim-body">
+          <canvas id="epwm-canvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Project 5: Linux Kernel GPIO Driver -->
+    <div class="project-item" data-project="kernel">
+      <div class="project-info">
+        <div class="project-number">PROJECT_05</div>
+        <h3 class="project-name">Linux Kernel<br>GPIO Interrupt Driver</h3>
+        <p class="project-desc">
+          Created interrupt-driven Linux character driver with optimized ISR and deferred execution on Raspberry Pi 3B. Minimized latency through structured top-half and bottom-half scheduling. Configured device tree overlays for clean hardware abstraction.
+        </p>
+        <div class="project-tech">
+          <span class="tech-tag">Linux Kernel</span>
+          <span class="tech-tag">Char Driver</span>
+          <span class="tech-tag">ISR</span>
+          <span class="tech-tag">Device Tree</span>
+          <span class="tech-tag">Raspberry Pi</span>
+        </div>
+      </div>
+      <div class="project-sim kernel-sim">
+        <div class="sim-header">
+          <span>KERNEL_IRQ_LOG</span>
+          <div class="sim-status">
+            <div class="sim-led"></div>
+            <span>INTERRUPT</span>
+          </div>
+        </div>
+        <div class="sim-body">
+          <div class="kernel-log" id="kernel-log"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Project 6: LiDAR Autonomous Robot -->
+    <div class="project-item" data-project="lidar">
+      <div class="project-info">
+        <div class="project-number">PROJECT_06</div>
+        <h3 class="project-name">LiDAR Autonomous<br>Mapping Robot</h3>
+        <p class="project-desc">
+          Developed real-time LiDAR-based mapping and localization system using ROS2 framework. Implemented sensor data processing and obstacle detection algorithms for indoor navigation. Integrated motor control and sensor fusion for autonomous path planning.
+        </p>
+        <div class="project-tech">
+          <span class="tech-tag">ROS2</span>
+          <span class="tech-tag">LiDAR</span>
+          <span class="tech-tag">SLAM</span>
+          <span class="tech-tag">Sensor Fusion</span>
+          <span class="tech-tag">Path Planning</span>
+        </div>
+      </div>
+      <div class="project-sim lidar-sim">
+        <div class="sim-header">
+          <span>LIDAR_SCAN_360</span>
+          <div class="sim-status">
+            <div class="sim-led"></div>
+            <span>MAPPING</span>
+          </div>
+        </div>
+        <div class="sim-body">
+          <canvas id="lidar-canvas"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- EXPERIENCE -->
+  <section id="experience" class="section">
+    <div class="section-header reveal">
+      <div class="section-tag">0x03 — Experience</div>
+      <h2 class="section-title">System<br>Event Log</h2>
+    </div>
+    <div class="timeline">
+      <div class="timeline-item">
+        <div class="timeline-date">AUG 2025 — PRESENT</div>
+        <div class="timeline-role">Embedded Firmware Engineer</div>
+        <div class="timeline-company">Arbor Mobility Pvt. Ltd., Bengaluru</div>
+        <div class="timeline-desc">
+          Architected complete bare-metal firmware for TI C2000 F28379D MCU. Optimized control loop latency from 307µs to 24µs (12.8x). Re-structured RTOS scheduling, decreasing VCU cycle time from 800ms to 165ms (4.8x). Built MISRA-compliant fail-safe state machines and secure FOTA bootloader.
+        </div>
+      </div>
+      <div class="timeline-item">
+        <div class="timeline-date">JUN 2025 — AUG 2025</div>
+        <div class="timeline-role">Embedded Firmware Engineer Intern</div>
+        <div class="timeline-company">Simple Energy Pvt. Ltd., Bengaluru</div>
+        <div class="timeline-desc">
+          Built low-level peripheral drivers (GPIO, PWM, ADC, CAN, UART) with deterministic interrupt handling. Deployed real-time traction control logic using Hall sensor validation and torque limiting. Integrated BLE/Wi-Fi with HMI display.
+        </div>
+      </div>
+      <div class="timeline-item">
+        <div class="timeline-date">SEPT 2024 — APR 2025</div>
+        <div class="timeline-role">Embedded Firmware Engineer Intern</div>
+        <div class="timeline-company">Ather Energy Ltd., Bengaluru</div>
+        <div class="timeline-desc">
+          Structured reusable HAL abstraction layer for STM32 peripherals. Prototyped ADAS obstacle detection with bounded response latency. Formulated battery health monitoring routines with temperature and fault logging.
+        </div>
+      </div>
+      <div class="timeline-item">
+        <div class="timeline-date">2021 — 2025</div>
+        <div class="timeline-role">B.Tech — Electronics & Communication</div>
+        <div class="timeline-company">SRM Institute of Science and Technology, KTR</div>
+        <div class="timeline-desc">
+          CGPA: 8.75/10. Electronics Domain Lead at SRM Team Robocon, managing a team of 20 students. District-level Badminton and Chess player.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTACT -->
+  <section id="contact">
+    <div class="section-tag reveal">0x04 — Contact</div>
+    <h2 class="contact-cta reveal reveal-delay-1">
+      Let's build something<br>at the <span class="copper">bare metal</span>.
+    </h2>
+    <div class="contact-links reveal reveal-delay-2">
+      <a href="bathanismeet@gmail.com" class="contact-link">EMAIL →</a>
+      <a href="https://github.com/Smeet-Bathani" class="contact-link">GITHUB →</a>
+      <a href="https://www.linkedin.com/in/smeet-bathani-2937b2226/" class="contact-link">LINKEDIN →</a>
+    </div>
+  </section>
+
+  <footer>
+    <span>© 2026 Smeet Bathani — Built from bare metal</span>
+    <span>Press <kbd style="border:1px solid var(--text-dim);padding:1px 6px;font-size:10px;">~</kbd> for hidden terminal</span>
+  </footer>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+// BOOT SEQUENCE
+// ═══════════════════════════════════════════
+const bootLines = [
+  { text: '╔══════════════════════════════════════════════════╗', cls: 'boot-header', delay: 0 },
+  { text: '║  SMEET_OS v2.0 — Firmware Portfolio Bootloader  ║', cls: 'boot-header', delay: 30 },
+  { text: '╚══════════════════════════════════════════════════╝', cls: 'boot-header', delay: 30 },
+  { text: '', delay: 80 },
+  { text: '[    0.000000] Kernel command line: init=/sbin/init root=/dev/mmcblk0p2', cls: 'boot-info', delay: 20 },
+  { text: '[    0.000012] CPU: TI TMS320F28379D Dual-Core DSP @ 200MHz', cls: 'boot-info', delay: 30 },
+  { text: '[    0.000024] Memory: 204KB SRAM available (68K kernel, 136K user)', cls: 'boot-info', delay: 25 },
+  { text: '[    0.000089] Calibrating delay loop... 399.76 BogoMIPS', cls: 'boot-info', delay: 40 },
+  { text: '', delay: 50 },
+  { text: 'Mounting filesystems...                                    [  OK  ]', cls: 'boot-ok', delay: 60 },
+  { text: 'Loading Flash API to RAM (.TI.ramfunc)...                  [  OK  ]', cls: 'boot-ok', delay: 50 },
+  { text: 'Initializing SPI peripheral (SPIB, 1MHz)...               [  OK  ]', cls: 'boot-ok', delay: 40 },
+  { text: 'Probing external flash (Winbond W25Q128)...               [  OK  ]', cls: 'boot-ok', delay: 70 },
+  { text: 'Configuring CAN module (500kbps, FIFO mode)...            [  OK  ]', cls: 'boot-ok', delay: 45 },
+  { text: '', delay: 30 },
+  { text: 'Discovering CAN nodes...', cls: 'boot-warn', delay: 80 },
+  { text: '  ├── BMS_SLOT[0]: Device 0xA1 discovered                 [ASSIGN]', cls: 'boot-ok', delay: 60 },
+  { text: '  ├── BMS_SLOT[1]: Device 0xA2 discovered                 [ASSIGN]', cls: 'boot-ok', delay: 50 },
+  { text: '  └── BMS_SLOT[2]: Waiting...                             [ SCAN ]', cls: 'boot-warn', delay: 40 },
+  { text: '', delay: 30 },
+  { text: 'Initializing IMU (BNO085 over SPI)...', cls: 'boot-warn', delay: 60 },
+  { text: '  ├── SHTP boot packets drained (4 packets)               [  OK  ]', cls: 'boot-ok', delay: 50 },
+  { text: '  ├── INT handshake verified (GPIO2)                      [  OK  ]', cls: 'boot-ok', delay: 40 },
+  { text: '  └── Rotation vector report enabled (Ch3)                [  OK  ]', cls: 'boot-ok', delay: 45 },
+  { text: '', delay: 30 },
+  { text: 'FOTA metadata check...                                    [VALID ]', cls: 'boot-ok', delay: 50 },
+  { text: 'Checking firmware integrity (CRC32)...                    [MATCH ]', cls: 'boot-ok', delay: 70 },
+  { text: '', delay: 30 },
+  { text: 'Loading Smeet_Profile.bin...                               [  OK  ]', cls: 'boot-ok', delay: 100 },
+  { text: '', delay: 30 },
+  { text: 'Starting FreeRTOS scheduler...', cls: 'boot-warn', delay: 80 },
+  { text: '  ├── Task: CAN_RX_Handler (Priority 5)                   [READY ]', cls: 'boot-ok', delay: 40 },
+  { text: '  ├── Task: FOTA_Manager (Priority 3)                     [READY ]', cls: 'boot-ok', delay: 35 },
+  { text: '  ├── Task: IMU_DataFusion (Priority 4)                   [READY ]', cls: 'boot-ok', delay: 35 },
+  { text: '  └── Task: UI_Renderer (Priority 1)                      [READY ]', cls: 'boot-ok', delay: 35 },
+  { text: '', delay: 50 },
+  { text: '═══════════════════════════════════════════════════════════════════', cls: 'boot-header', delay: 30 },
+  { text: '  System ready. Welcome, engineer.', cls: 'boot-header', delay: 100 },
+  { text: '═══════════════════════════════════════════════════════════════════', cls: 'boot-header', delay: 30 },
+];
+
+const bootLog = document.getElementById('boot-log');
+const bootloader = document.getElementById('bootloader');
+let bootIndex = 0;
+let totalBootDelay = 0;
+
+function runBoot() {
+  if (bootIndex >= bootLines.length) {
+    setTimeout(() => {
+      bootloader.classList.add('crack');
+      setTimeout(() => {
+        bootloader.style.display = 'none';
+        document.getElementById('main-content').classList.add('visible');
+        document.getElementById('main-nav').classList.add('visible');
+        document.querySelectorAll('.hex-readout').forEach(el => el.classList.add('visible'));
+        document.getElementById('sound-toggle').classList.add('visible');
+        animateHero();
+      }, 800);
+    }, 400);
+    return;
+  }
+  const line = bootLines[bootIndex];
+  setTimeout(() => {
+    const span = document.createElement('div');
+    span.className = line.cls || '';
+    span.textContent = line.text;
+    bootLog.appendChild(span);
+    bootLog.scrollTop = bootLog.scrollHeight;
+    bootIndex++;
+    runBoot();
+  }, line.delay);
+}
+
+// Start boot
+setTimeout(runBoot, 300);
+
+// ═══════════════════════════════════════════
+// HERO ANIMATION
+// ═══════════════════════════════════════════
+function animateHero() {
+  const els = ['hero-pretitle', 'hero-title', 'hero-subtitle', 'hero-registers'];
+  els.forEach((id, i) => {
+    setTimeout(() => {
+      const el = document.getElementById(id);
+      el.style.transition = 'all 0.8s cubic-bezier(0.16, 1, 0.3, 1)';
+      el.style.opacity = '1';
+      el.style.transform = 'translateY(0)';
+    }, i * 200);
+  });
+}
+
+// ═══════════════════════════════════════════
+// HERO CANVAS - PCB Trace Particle System
+// ═══════════════════════════════════════════
+const heroCanvas = document.getElementById('hero-canvas');
+const hCtx = heroCanvas.getContext('2d');
+let mouseX = 0, mouseY = 0;
+
+function resizeHeroCanvas() {
+  heroCanvas.width = window.innerWidth;
+  heroCanvas.height = window.innerHeight;
+}
+resizeHeroCanvas();
+window.addEventListener('resize', resizeHeroCanvas);
+
+class TraceParticle {
+  constructor() { this.reset(); }
+  reset() {
+    this.x = Math.random() * heroCanvas.width;
+    this.y = Math.random() * heroCanvas.height;
+    this.size = Math.random() * 1.5 + 0.5;
+    this.speedX = (Math.random() - 0.5) * 0.3;
+    this.speedY = (Math.random() - 0.5) * 0.3;
+    this.opacity = Math.random() * 0.3 + 0.1;
+    this.connections = [];
+  }
+  update() {
+    this.x += this.speedX;
+    this.y += this.speedY;
+    const dx = mouseX - this.x;
+    const dy = mouseY - this.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < 200) {
+      this.x -= dx * 0.002;
+      this.y -= dy * 0.002;
+    }
+    if (this.x < 0 || this.x > heroCanvas.width) this.speedX *= -1;
+    if (this.y < 0 || this.y > heroCanvas.height) this.speedY *= -1;
+  }
+  draw() {
+    hCtx.fillStyle = `rgba(200, 117, 51, ${this.opacity})`;
+    hCtx.fillRect(this.x - this.size / 2, this.y - this.size / 2, this.size, this.size);
+  }
+}
+
+const particles = Array.from({ length: 80 }, () => new TraceParticle());
+
+function drawTraceConnections() {
+  for (let i = 0; i < particles.length; i++) {
+    for (let j = i + 1; j < particles.length; j++) {
+      const dx = particles[i].x - particles[j].x;
+      const dy = particles[i].y - particles[j].y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 120) {
+        const opacity = (1 - dist / 120) * 0.15;
+        hCtx.strokeStyle = `rgba(200, 117, 51, ${opacity})`;
+        hCtx.lineWidth = 0.5;
+        hCtx.beginPath();
+        // Draw right-angle traces like PCB
+        if (Math.abs(dx) > Math.abs(dy)) {
+          hCtx.moveTo(particles[i].x, particles[i].y);
+          hCtx.lineTo(particles[j].x, particles[i].y);
+          hCtx.lineTo(particles[j].x, particles[j].y);
+        } else {
+          hCtx.moveTo(particles[i].x, particles[i].y);
+          hCtx.lineTo(particles[i].x, particles[j].y);
+          hCtx.lineTo(particles[j].x, particles[j].y);
+        }
+        hCtx.stroke();
+      }
+    }
+  }
+}
+
+function animateHeroCanvas() {
+  hCtx.clearRect(0, 0, heroCanvas.width, heroCanvas.height);
+  particles.forEach(p => { p.update(); p.draw(); });
+  drawTraceConnections();
+  requestAnimationFrame(animateHeroCanvas);
+}
+animateHeroCanvas();
+
+// ═══════════════════════════════════════════
+// CUSTOM CURSOR
+// ═══════════════════════════════════════════
+const cursor = document.getElementById('cursor-probe');
+document.addEventListener('mousemove', e => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  cursor.style.left = e.clientX + 'px';
+  cursor.style.top = e.clientY + 'px';
+});
+document.querySelectorAll('a, button, .skill-block, .tech-tag, .contact-link').forEach(el => {
+  el.addEventListener('mouseenter', () => cursor.classList.add('hovering'));
+  el.addEventListener('mouseleave', () => cursor.classList.remove('hovering'));
+});
+
+// ═══════════════════════════════════════════
+// HEX READOUTS - Dynamic updating
+// ═══════════════════════════════════════════
+function randomHex(len) {
+  return '0x' + Array.from({ length: len }, () => Math.floor(Math.random() * 16).toString(16).toUpperCase()).join('');
+}
+setInterval(() => {
+  document.getElementById('hex-tl').textContent = randomHex(8);
+  document.getElementById('hex-tr').textContent = 'ADDR: ' + randomHex(8);
+  document.getElementById('hex-bl').textContent = 'SP: ' + randomHex(8);
+  document.getElementById('hex-br').textContent = 'PC: ' + randomHex(8);
+}, 150);
+
+// Register value animation
+setInterval(() => {
+  document.getElementById('reg-sp').textContent = randomHex(8);
+  document.getElementById('reg-pc').textContent = randomHex(8);
+  const bits = Array.from({ length: 8 }, () => Math.random() > 0.7 ? '1' : '0').join('');
+  document.getElementById('reg-sr').textContent = '0b' + bits;
+}, 200);
+
+// ═══════════════════════════════════════════
+// SCROLL REVEAL
+// ═══════════════════════════════════════════
+const revealObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      entry.target.classList.add('visible');
+    }
+  });
+}, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
+
+document.querySelectorAll('.reveal, .project-item, .timeline-item').forEach(el => {
+  revealObserver.observe(el);
+});
+
+// ═══════════════════════════════════════════
+// FOTA FLASH SIMULATION
+// ═══════════════════════════════════════════
+const fotaGrid = document.getElementById('fota-grid');
+const fotaCells = [];
+for (let i = 0; i < 128; i++) {
+  const cell = document.createElement('div');
+  cell.className = 'flash-cell';
+  fotaGrid.appendChild(cell);
+  fotaCells.push(cell);
+}
+
+let fotaIndex = 0;
+let fotaRunning = false;
+let fotaPaused = false;
+
+const fotaObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting && !fotaRunning) {
+      fotaRunning = true;
+      runFotaSim();
+    }
+  });
+}, { threshold: 0.3 });
+
+fotaObserver.observe(document.querySelector('.fota-sim'));
+
+function runFotaSim() {
+  if (fotaIndex >= fotaCells.length) {
+    // Verify phase
+    setTimeout(() => {
+      fotaCells.forEach((cell, i) => {
+        setTimeout(() => {
+          cell.classList.remove('written');
+          cell.classList.add('verified');
+        }, i * 15);
+      });
+      // Reset after complete
+      setTimeout(() => {
+        fotaCells.forEach(c => { c.className = 'flash-cell'; });
+        fotaIndex = 0;
+        document.getElementById('fota-fill').style.width = '0%';
+        document.getElementById('fota-pct').textContent = '0%';
+        setTimeout(() => runFotaSim(), 1000);
+      }, 3000);
+    }, 500);
+    return;
+  }
+
+  // Simulate power loss randomly
+  if (fotaIndex > 20 && fotaIndex < 100 && Math.random() < 0.008) {
+    // Power loss!
+    const lostFrom = Math.max(0, fotaIndex - 8);
+    for (let i = lostFrom; i < fotaIndex; i++) {
+      fotaCells[i].classList.add('error');
+    }
+    document.querySelector('.fota-sim .sim-led').style.background = 'var(--danger)';
+    document.querySelector('.fota-sim .sim-led').style.boxShadow = '0 0 8px var(--danger)';
+
+    setTimeout(() => {
+      // Recovery
+      for (let i = lostFrom; i < fotaIndex; i++) {
+        fotaCells[i].classList.remove('error', 'written');
+      }
+      fotaIndex = lostFrom;
+      document.querySelector('.fota-sim .sim-led').style.background = 'var(--led-green)';
+      document.querySelector('.fota-sim .sim-led').style.boxShadow = '0 0 4px var(--led-green)';
+      const pct = Math.round((fotaIndex / fotaCells.length) * 100);
+      document.getElementById('fota-fill').style.width = pct + '%';
+      document.getElementById('fota-pct').textContent = pct + '%';
+      setTimeout(() => runFotaSim(), 300);
+    }, 1200);
+    return;
+  }
+
+  fotaCells[fotaIndex].classList.add('written');
+  fotaIndex++;
+  const pct = Math.round((fotaIndex / fotaCells.length) * 100);
+  document.getElementById('fota-fill').style.width = pct + '%';
+  document.getElementById('fota-pct').textContent = pct + '%';
+  setTimeout(() => runFotaSim(), 40 + Math.random() * 30);
+}
+
+// ═══════════════════════════════════════════
+// CAN BUS SIMULATION
+// ═══════════════════════════════════════════
+const canStream = document.getElementById('can-stream');
+const canColors = ['var(--copper-bright)', 'var(--led-green)', 'var(--signal-cyan)', 'var(--led-amber)', 'var(--text-secondary)'];
+const canIds = ['0x100', '0x101', '0x200', '0x201', '0x300', '0x3FF', '0x1A0', '0x1B0'];
+const canLabels = ['BMS1_VOLT', 'BMS2_TEMP', 'VCU_CMD', 'IMU_QUAT', 'HEARTBEAT', 'FOTA_REQ', 'BMS1_SOC', 'BMS2_SOC'];
+
+let canObserverActive = false;
+const canObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting && !canObserverActive) {
+      canObserverActive = true;
+      spawnCanPackets();
+    }
+  });
+}, { threshold: 0.3 });
+canObserver.observe(document.querySelector('.can-sim'));
+
+function spawnCanPackets() {
+  setInterval(() => {
+    if (canStream.children.length > 15) {
+      canStream.removeChild(canStream.firstChild);
+    }
+    const pkt = document.createElement('div');
+    pkt.className = 'can-packet';
+    const idx = Math.floor(Math.random() * canIds.length);
+    const data = Array.from({ length: 8 }, () => Math.floor(Math.random() * 256).toString(16).toUpperCase().padStart(2, '0')).join(' ');
+    pkt.style.top = (Math.random() * 85 + 5) + '%';
+    pkt.style.color = canColors[Math.floor(Math.random() * canColors.length)];
+    pkt.style.animationDuration = (3 + Math.random() * 3) + 's';
+    pkt.textContent = `[${canIds[idx]}] ${canLabels[idx].padEnd(12)} │ ${data}`;
+    canStream.appendChild(pkt);
+  }, 400);
+}
+
+// ═══════════════════════════════════════════
+// IMU 3D CUBE SIMULATION
+// ═══════════════════════════════════════════
+const imuCanvas = document.getElementById('imu-canvas');
+const iCtx = imuCanvas.getContext('2d');
+
+function resizeImuCanvas() {
+  const parent = imuCanvas.parentElement;
+  imuCanvas.width = parent.clientWidth;
+  imuCanvas.height = parent.clientHeight;
+}
+
+let imuObserverActive = false;
+const imuObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting && !imuObserverActive) {
+      imuObserverActive = true;
+      resizeImuCanvas();
+      animateIMU();
+    }
+  });
+}, { threshold: 0.3 });
+imuObserver.observe(document.querySelector('.imu-sim'));
+
+let imuAngleX = 0, imuAngleY = 0, imuAngleZ = 0;
+const imuVertices = [
+  [-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],
+  [-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]
+];
+const imuEdges = [
+  [0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],
+  [0,4],[1,5],[2,6],[3,7]
+];
+
+function project3D(v, cx, cy, scale) {
+  let [x, y, z] = v;
+  // Rotate X
+  let y1 = y * Math.cos(imuAngleX) - z * Math.sin(imuAngleX);
+  let z1 = y * Math.sin(imuAngleX) + z * Math.cos(imuAngleX);
+  // Rotate Y
+  let x1 = x * Math.cos(imuAngleY) + z1 * Math.sin(imuAngleY);
+  let z2 = -x * Math.sin(imuAngleY) + z1 * Math.cos(imuAngleY);
+  // Rotate Z
+  let x2 = x1 * Math.cos(imuAngleZ) - y1 * Math.sin(imuAngleZ);
+  let y2 = x1 * Math.sin(imuAngleZ) + y1 * Math.cos(imuAngleZ);
+  const perspective = 4 / (4 + z2);
+  return [cx + x2 * scale * perspective, cy + y2 * scale * perspective, z2];
+}
+
+function animateIMU() {
+  const w = imuCanvas.width, h = imuCanvas.height;
+  const cx = w / 2, cy = h / 2;
+  const scale = Math.min(w, h) * 0.2;
+
+  iCtx.clearRect(0, 0, w, h);
+
+  // Draw grid
+  iCtx.strokeStyle = 'rgba(200, 117, 51, 0.1)';
+  iCtx.lineWidth = 0.5;
+  for (let i = 0; i < w; i += 30) {
+    iCtx.beginPath(); iCtx.moveTo(i, 0); iCtx.lineTo(i, h); iCtx.stroke();
+  }
+  for (let i = 0; i < h; i += 30) {
+    iCtx.beginPath(); iCtx.moveTo(0, i); iCtx.lineTo(w, i); iCtx.stroke();
+  }
+
+  // Draw axes
+  const axisLen = scale * 0.5;
+  const axes = [
+    { v: [axisLen / scale, 0, 0], color: '#ff4444', label: 'X' },
+    { v: [0, axisLen / scale, 0], color: '#44ff44', label: 'Y' },
+    { v: [0, 0, axisLen / scale], color: '#4444ff', label: 'Z' }
+  ];
+  axes.forEach(a => {
+    const [px, py] = project3D(a.v, cx, cy, scale);
+    iCtx.strokeStyle = a.color;
+    iCtx.lineWidth = 2;
+    iCtx.beginPath();
+    iCtx.moveTo(cx, cy);
+    iCtx.lineTo(px, py);
+    iCtx.stroke();
+    iCtx.fillStyle = a.color;
+    iCtx.font = '10px IBM Plex Mono';
+    iCtx.fillText(a.label, px + 5, py - 5);
+  });
+
+  // Draw cube
+  const projected = imuVertices.map(v => project3D(v, cx, cy, scale));
+
+  imuEdges.forEach(([a, b]) => {
+    iCtx.strokeStyle = `rgba(0, 229, 255, ${0.3 + (projected[a][2] + projected[b][2]) * 0.05})`;
+    iCtx.lineWidth = 1.5;
+    iCtx.beginPath();
+    iCtx.moveTo(projected[a][0], projected[a][1]);
+    iCtx.lineTo(projected[b][0], projected[b][1]);
+    iCtx.stroke();
+  });
+
+  // Draw vertices
+  projected.forEach(([x, y, z]) => {
+    const brightness = 0.4 + z * 0.08;
+    iCtx.fillStyle = `rgba(0, 229, 255, ${Math.max(0.2, brightness)})`;
+    iCtx.beginPath();
+    iCtx.arc(x, y, 3, 0, Math.PI * 2);
+    iCtx.fill();
+  });
+
+  // Quaternion readout
+  const q = [
+    Math.cos(imuAngleX / 2) * Math.cos(imuAngleY / 2),
+    Math.sin(imuAngleX / 2) * Math.cos(imuAngleY / 2),
+    Math.cos(imuAngleX / 2) * Math.sin(imuAngleY / 2),
+    Math.sin(imuAngleX / 2) * Math.sin(imuAngleY / 2)
+  ];
+  iCtx.fillStyle = 'rgba(200, 117, 51, 0.6)';
+  iCtx.font = '10px IBM Plex Mono';
+  iCtx.fillText(`Q: [${q.map(v => v.toFixed(3)).join(', ')}]`, 10, h - 30);
+  iCtx.fillText(`RPY: [${(imuAngleX * 57.3).toFixed(1)}°, ${(imuAngleY * 57.3).toFixed(1)}°, ${(imuAngleZ * 57.3).toFixed(1)}°]`, 10, h - 15);
+
+  // Animate rotation
+  const t = Date.now() * 0.001;
+  imuAngleX = Math.sin(t * 0.7) * 0.8 + Math.sin(t * 1.3) * 0.3;
+  imuAngleY = t * 0.5;
+  imuAngleZ = Math.cos(t * 0.4) * 0.3;
+
+  requestAnimationFrame(animateIMU);
+}
+
+// ═══════════════════════════════════════════
+// ePWM WAVEFORM SIMULATION (FOC Motor Control)
+// ═══════════════════════════════════════════
+const epwmCanvas = document.getElementById('epwm-canvas');
+const eCtx = epwmCanvas.getContext('2d');
+
+function resizeEpwmCanvas() {
+  const parent = epwmCanvas.parentElement;
+  epwmCanvas.width = parent.clientWidth;
+  epwmCanvas.height = parent.clientHeight;
+}
+
+let epwmActive = false;
+const epwmObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting && !epwmActive) {
+      epwmActive = true;
+      resizeEpwmCanvas();
+      animateEpwm();
+    }
+  });
+}, { threshold: 0.3 });
+epwmObserver.observe(document.querySelector('.epwm-sim'));
+
+function animateEpwm() {
+  const w = epwmCanvas.width, h = epwmCanvas.height;
+  const t = Date.now() * 0.001;
+  eCtx.clearRect(0, 0, w, h);
+
+  // Grid
+  eCtx.strokeStyle = 'rgba(200, 117, 51, 0.08)';
+  eCtx.lineWidth = 0.5;
+  for (let i = 0; i < w; i += 20) { eCtx.beginPath(); eCtx.moveTo(i, 0); eCtx.lineTo(i, h); eCtx.stroke(); }
+  for (let i = 0; i < h; i += 20) { eCtx.beginPath(); eCtx.moveTo(0, i); eCtx.lineTo(w, i); eCtx.stroke(); }
+
+  // Phase labels
+  const phases = [
+    { label: 'Phase A', color: '#ff4444', offset: 0 },
+    { label: 'Phase B', color: '#44ff44', offset: 2.094 },
+    { label: 'Phase C', color: '#4da6ff', offset: 4.189 }
+  ];
+  const rowH = h / 3;
+
+  phases.forEach((phase, idx) => {
+    const cy = rowH * idx + rowH / 2;
+    // Center line
+    eCtx.strokeStyle = 'rgba(200, 117, 51, 0.15)';
+    eCtx.lineWidth = 0.5;
+    eCtx.setLineDash([4, 4]);
+    eCtx.beginPath(); eCtx.moveTo(0, cy); eCtx.lineTo(w, cy); eCtx.stroke();
+    eCtx.setLineDash([]);
+
+    // PWM waveform (sinusoidal modulated)
+    eCtx.strokeStyle = phase.color;
+    eCtx.lineWidth = 1.5;
+    eCtx.beginPath();
+    for (let x = 0; x < w; x++) {
+      const freq = 0.04;
+      const sinVal = Math.sin((x * freq) + t * 3 + phase.offset);
+      const dutyCycle = (sinVal + 1) / 2;
+      const pwmPeriod = 8;
+      const isHigh = (x % pwmPeriod) / pwmPeriod < dutyCycle;
+      const y = cy + (isHigh ? -rowH * 0.35 : rowH * 0.35);
+      if (x === 0) eCtx.moveTo(x, y);
+      else eCtx.lineTo(x, y);
+    }
+    eCtx.stroke();
+
+    // Label
+    eCtx.fillStyle = phase.color;
+    eCtx.font = '9px IBM Plex Mono';
+    eCtx.fillText(phase.label, 5, rowH * idx + 14);
+  });
+
+  // Latency readout
+  const latency = (24 + Math.sin(t * 5) * 2).toFixed(1);
+  eCtx.fillStyle = 'rgba(0, 255, 106, 0.7)';
+  eCtx.font = '10px IBM Plex Mono';
+  eCtx.fillText(`Loop: ${latency}µs | Duty: ${(50 + Math.sin(t * 2) * 30).toFixed(0)}%`, 5, h - 8);
+
+  requestAnimationFrame(animateEpwm);
+}
+
+// ═══════════════════════════════════════════
+// KERNEL IRQ LOG SIMULATION (Linux Driver)
+// ═══════════════════════════════════════════
+const kernelLog = document.getElementById('kernel-log');
+let kernelActive = false;
+const kernelObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting && !kernelActive) {
+      kernelActive = true;
+      spawnKernelLogs();
+    }
+  });
+}, { threshold: 0.3 });
+kernelObserver.observe(document.querySelector('.kernel-sim'));
+
+const klogMessages = [
+  { msg: 'gpio_irq: IRQ triggered on GPIO17 (rising edge)', color: 'var(--led-green)' },
+  { msg: 'gpio_drv: top-half ISR executed in 1.2µs', color: 'var(--signal-cyan)' },
+  { msg: 'gpio_drv: scheduling tasklet for bottom-half', color: 'var(--text-secondary)' },
+  { msg: 'gpio_drv: tasklet processed, data written to /dev/gpio0', color: 'var(--led-green)' },
+  { msg: 'gpio_irq: debounce timer armed (50ms)', color: 'var(--led-amber)' },
+  { msg: 'gpio_drv: character device read() — 4 bytes returned', color: 'var(--signal-cyan)' },
+  { msg: 'gpio_irq: IRQ triggered on GPIO27 (falling edge)', color: 'var(--led-green)' },
+  { msg: 'dts: overlay applied — gpio_keys@17 active', color: 'var(--copper-bright)' },
+  { msg: 'gpio_drv: IRQ count: XXXX | missed: 0', color: 'var(--text-secondary)' },
+  { msg: 'gpio_drv: bottom-half latency: X.Xµs', color: 'var(--led-green)' },
+  { msg: 'gpio_irq: edge detect reconfigured (both edges)', color: 'var(--led-amber)' },
+  { msg: 'gpio_drv: user-space poll() woken, events pending', color: 'var(--signal-cyan)' },
+];
+
+function spawnKernelLogs() {
+  setInterval(() => {
+    if (kernelLog.children.length > 18) kernelLog.removeChild(kernelLog.firstChild);
+    const line = document.createElement('div');
+    line.className = 'klog-line';
+    const msg = klogMessages[Math.floor(Math.random() * klogMessages.length)];
+    const ts = (performance.now() / 1000).toFixed(6);
+    let text = msg.msg
+      .replace('XXXX', Math.floor(Math.random() * 9000 + 1000))
+      .replace('X.X', (Math.random() * 3 + 0.5).toFixed(1));
+    line.style.color = msg.color;
+    line.textContent = `[${ts}] ${text}`;
+    kernelLog.appendChild(line);
+    kernelLog.scrollTop = kernelLog.scrollHeight;
+  }, 600);
+}
+
+// ═══════════════════════════════════════════
+// LiDAR RADAR SCAN SIMULATION
+// ═══════════════════════════════════════════
+const lidarCanvas = document.getElementById('lidar-canvas');
+const lCtx = lidarCanvas.getContext('2d');
+
+function resizeLidarCanvas() {
+  const parent = lidarCanvas.parentElement;
+  lidarCanvas.width = parent.clientWidth;
+  lidarCanvas.height = parent.clientHeight;
+}
+
+let lidarActive = false;
+const lidarObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting && !lidarActive) {
+      lidarActive = true;
+      resizeLidarCanvas();
+      animateLidar();
+    }
+  });
+}, { threshold: 0.3 });
+lidarObserver.observe(document.querySelector('.lidar-sim'));
+
+// Generate random obstacle points
+const obstacles = [];
+for (let i = 0; i < 60; i++) {
+  const angle = Math.random() * Math.PI * 2;
+  const dist = 0.3 + Math.random() * 0.6;
+  // Cluster obstacles in groups
+  const clusterAngle = [0.5, 1.8, 3.2, 4.5, 5.5][Math.floor(Math.random() * 5)];
+  const spreadAngle = clusterAngle + (Math.random() - 0.5) * 0.6;
+  const spreadDist = 0.4 + Math.random() * 0.4;
+  obstacles.push({ angle: spreadAngle, dist: spreadDist });
+}
+
+let scanAngle = 0;
+
+function animateLidar() {
+  const w = lidarCanvas.width, h = lidarCanvas.height;
+  const cx = w / 2, cy = h / 2;
+  const radius = Math.min(w, h) * 0.42;
+  const t = Date.now() * 0.001;
+
+  lCtx.clearRect(0, 0, w, h);
+
+  // Range rings
+  for (let r = 0.25; r <= 1; r += 0.25) {
+    lCtx.strokeStyle = `rgba(200, 117, 51, ${0.08})`;
+    lCtx.lineWidth = 0.5;
+    lCtx.beginPath();
+    lCtx.arc(cx, cy, radius * r, 0, Math.PI * 2);
+    lCtx.stroke();
+  }
+
+  // Cross hairs
+  lCtx.strokeStyle = 'rgba(200, 117, 51, 0.06)';
+  lCtx.beginPath(); lCtx.moveTo(cx - radius, cy); lCtx.lineTo(cx + radius, cy); lCtx.stroke();
+  lCtx.beginPath(); lCtx.moveTo(cx, cy - radius); lCtx.lineTo(cx, cy + radius); lCtx.stroke();
+
+  // Sweep beam
+  scanAngle += 0.03;
+  const beamGrad = lCtx.createConicalGradient ? null : null; // fallback
+  lCtx.fillStyle = 'rgba(0, 255, 106, 0.04)';
+  lCtx.beginPath();
+  lCtx.moveTo(cx, cy);
+  lCtx.arc(cx, cy, radius, scanAngle - 0.5, scanAngle, false);
+  lCtx.closePath();
+  lCtx.fill();
+
+  // Sweep line
+  lCtx.strokeStyle = 'rgba(0, 255, 106, 0.6)';
+  lCtx.lineWidth = 1.5;
+  lCtx.beginPath();
+  lCtx.moveTo(cx, cy);
+  lCtx.lineTo(cx + Math.cos(scanAngle) * radius, cy + Math.sin(scanAngle) * radius);
+  lCtx.stroke();
+
+  // Obstacle points
+  obstacles.forEach(ob => {
+    const angleDiff = Math.abs(((ob.angle - scanAngle) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+    const fadeTime = 3;
+    const timeSinceScan = angleDiff / 0.03 * (1/60);
+    const opacity = Math.max(0, 1 - timeSinceScan / fadeTime) * 0.9;
+    if (opacity > 0.05) {
+      const px = cx + Math.cos(ob.angle) * radius * ob.dist;
+      const py = cy + Math.sin(ob.angle) * radius * ob.dist;
+      lCtx.fillStyle = `rgba(0, 255, 106, ${opacity})`;
+      lCtx.beginPath();
+      lCtx.arc(px, py, 2.5, 0, Math.PI * 2);
+      lCtx.fill();
+      // Glow
+      lCtx.fillStyle = `rgba(0, 255, 106, ${opacity * 0.3})`;
+      lCtx.beginPath();
+      lCtx.arc(px, py, 5, 0, Math.PI * 2);
+      lCtx.fill();
+    }
+  });
+
+  // Center dot (robot)
+  lCtx.fillStyle = 'var(--copper-bright)';
+  lCtx.beginPath();
+  lCtx.arc(cx, cy, 3, 0, Math.PI * 2);
+  lCtx.fill();
+
+  // Labels
+  lCtx.fillStyle = 'rgba(200, 117, 51, 0.5)';
+  lCtx.font = '9px IBM Plex Mono';
+  lCtx.fillText(`θ: ${(scanAngle * 57.3 % 360).toFixed(1)}°`, 5, h - 22);
+  lCtx.fillText(`Points: ${obstacles.length} | Range: 12m`, 5, h - 8);
+
+  requestAnimationFrame(animateLidar);
+}
+
+// ═══════════════════════════════════════════
+// HIDDEN TERMINAL (EASTER EGG)
+// ═══════════════════════════════════════════
+const terminal = document.getElementById('hidden-terminal');
+const termInput = document.getElementById('terminal-input');
+const termOutput = document.getElementById('terminal-output');
+let terminalOpen = false;
+
+document.addEventListener('keydown', e => {
+  if (e.key === '`' || e.key === '~') {
+    e.preventDefault();
+    terminalOpen = !terminalOpen;
+    terminal.classList.toggle('open', terminalOpen);
+    if (terminalOpen) termInput.focus();
+  }
+});
+
+termInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const cmd = termInput.value.trim();
+    termInput.value = '';
+    if (!cmd) return;
+
+    appendTerminal(`\n<span class="cmd">smeet@vcu:~$ ${cmd}</span>`);
+
+    const commands = {
+      help: `Available commands:
+  help          Show this help
+  about         Who is Smeet?
+  skills        List technical skills
+  pi            Calculate π
+  stack         Show current stack
+  regs          Dump register state
+  uptime        System uptime
+  neofetch      System info
+  clear         Clear terminal
+  hello         Say hello
+  matrix        Enter the matrix
+  whoami        Current user`,
+
+      about: `Smeet Brijesh Bathani — Embedded Firmware Engineer
+Safety-focused firmware on TI C2000, STM32, Renesas, Infineon.
+Optimized FOC loops from 307µs to 24µs (12.8x acceleration).
+MISRA-C, Fail-Safe State Machines, FOTA Bootloaders.
+Arbor Mobility | Simple Energy | Ather Energy
+B.Tech ECE — SRM IST (CGPA: 8.75/10)`,
+
+      skills: `╔═══════════════════════════════════════╗
+║  SKILL              PROFICIENCY      ║
+╠═══════════════════════════════════════╣
+║  Embedded C/C++     ████████████ 95% ║
+║  TI C2000 F28379D   ███████████  90% ║
+║  CAN / CAN-FD       ███████████  90% ║
+║  ePWM/ADC/FOC       ██████████   88% ║
+║  SPI/I2C/UART/IPC   ███████████  90% ║
+║  MISRA-C / Safety   ██████████   85% ║
+║  STM32 / ARM        █████████    80% ║
+║  FOTA / Bootloaders ██████████   85% ║
+║  Linux Drivers      ████████     75% ║
+║  Python (Tools)     ████████     75% ║
+║  ROS2               ███████      70% ║
+╚═══════════════════════════════════════╝`,
+
+      pi: `Computing π using Leibniz series...
+3.141592653589793238462643383279
+Computed in 0.000042ms. That's ${(Math.random() * 1000 + 200).toFixed(0)} clock cycles on your Device...`,
+
+      stack: `Stack dump (0x20018000):
+  0x20017FF0: 0x${randomHex(8).slice(2)}  0x${randomHex(8).slice(2)}
+  0x20017FE0: 0x${randomHex(8).slice(2)}  0x${randomHex(8).slice(2)}
+  0x20017FD0: 0x${randomHex(8).slice(2)}  0x${randomHex(8).slice(2)}
+  0x20017FC0: 0x${randomHex(8).slice(2)}  0x${randomHex(8).slice(2)}
+Stack usage: 64/2048 bytes (3.1%)`,
+
+      regs: `Register dump:
+  R0  = 0x${randomHex(8).slice(2)}    R8  = 0x${randomHex(8).slice(2)}
+  R1  = 0x${randomHex(8).slice(2)}    R9  = 0x${randomHex(8).slice(2)}
+  R2  = 0x${randomHex(8).slice(2)}    R10 = 0x${randomHex(8).slice(2)}
+  R3  = 0x${randomHex(8).slice(2)}    R11 = 0x${randomHex(8).slice(2)}
+  R4  = 0x${randomHex(8).slice(2)}    R12 = 0x${randomHex(8).slice(2)}
+  SP  = 0x20018000     LR  = 0x${randomHex(8).slice(2)}
+  PC  = 0x08000${randomHex(3).slice(2)}     PSR = 0x${randomHex(8).slice(2)}`,
+
+      uptime: `System uptime: ${Math.floor(Math.random() * 365)}d ${Math.floor(Math.random() * 24)}h ${Math.floor(Math.random() * 60)}m ${Math.floor(Math.random() * 60)}s
+Load average: 0.${Math.floor(Math.random() * 30)} 0.${Math.floor(Math.random() * 20)} 0.${Math.floor(Math.random() * 15)}
+Tasks: 4 running, 0 sleeping, 0 stopped`,
+
+      neofetch: `        ╔══════╗       smeet@arbor-vcu
+        ║ ◈◈◈◈ ║       ─────────────
+        ║ ◈  ◈ ║       OS: SmeetOS v2.0 (Bare Metal)
+   ╔════╝      ╚════╗  MCU: TI TMS320F28379D
+   ║  ▪▪▪▪▪▪▪▪▪▪▪▪ ║  Clock: 200 MHz | CLA + TMU
+   ║  ▪▪▪▪▪▪▪▪▪▪▪▪ ║  Loop: 24µs (12.8x optimized)
+   ╚════════════════╝  Safety: MISRA-C, Fail-Safe SM
+                       Interfaces: CAN, SPI, I2C, UART
+                       Companies: Arbor | Simple | Ather
+                       Education: SRM IST (8.75/10)`,
+
+      clear: '__CLEAR__',
+
+      hello: `Hello, engineers! 👋
+Thanks for exploring the terminal. Type 'help' for more commands.`,
+
+      matrix: `Follow the white rabbit...
+
+  01001000 01100101 01101100 01101100 01101111
+  Wake up, Neo...
+  The Matrix has you...
+  
+  (Just kidding. But the firmware is real.)`,
+
+      whoami: `smeet brijesh bathani — embedded firmware engineer
+uid=1000(smeet) gid=1000(firmware) groups=can,spi,epwm,foc,misra,fota
+@ Arbor Mobility, Bengaluru | B.Tech ECE — SRM IST (8.75)`,
+    };
+
+    const response = commands[cmd.toLowerCase()];
+    if (response === '__CLEAR__') {
+      termOutput.innerHTML = '';
+    } else if (response) {
+      appendTerminal(`<span class="result">${response}</span>`);
+    } else {
+      appendTerminal(`<span class="error">bash: ${cmd}: command not found. Type 'help' for available commands.</span>`);
+    }
+  }
+});
+
+function appendTerminal(html) {
+  termOutput.innerHTML += html + '\n';
+  termOutput.scrollTop = termOutput.scrollHeight;
+}
+
+// ═══════════════════════════════════════════
+// SMOOTH SCROLL NAV
+// ═══════════════════════════════════════════
+document.querySelectorAll('.nav-links a').forEach(link => {
+  link.addEventListener('click', e => {
+    e.preventDefault();
+    const target = document.querySelector(link.getAttribute('href'));
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+});
+
+// ═══════════════════════════════════════════
+// SOUND SYSTEM (minimal)
+// ═══════════════════════════════════════════
+let soundEnabled = false;
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+document.getElementById('sound-toggle').addEventListener('click', function() {
+  soundEnabled = !soundEnabled;
+  this.textContent = soundEnabled ? 'SND: ON' : 'SND: OFF';
+  if (soundEnabled) {
+    audioCtx.resume();
+    playClick();
+  }
+});
+
+function playClick() {
+  if (!soundEnabled) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.frequency.value = 800 + Math.random() * 400;
+  osc.type = 'square';
+  gain.gain.value = 0.03;
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.08);
+}
+
+document.querySelectorAll('a, button, .skill-block').forEach(el => {
+  el.addEventListener('click', playClick);
+});
+
+// Background hum
+function startHum() {
+  if (!soundEnabled) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.frequency.value = 60;
+  osc.type = 'sine';
+  gain.gain.value = 0.008;
+  osc.start();
+  return { osc, gain };
+}
+
+// ═══════════════════════════════════════════
+// RESIZE HANDLER
+// ═══════════════════════════════════════════
+window.addEventListener('resize', () => {
+  if (imuObserverActive) resizeImuCanvas();
+  if (epwmActive) resizeEpwmCanvas();
+  if (lidarActive) resizeLidarCanvas();
+});
+
+// ═══════════════════════════════════════════
+// PARALLAX EFFECT ON HERO
+// ═══════════════════════════════════════════
+document.addEventListener('mousemove', e => {
+  const hero = document.querySelector('.hero-content');
+  if (!hero) return;
+  const x = (e.clientX / window.innerWidth - 0.5) * 10;
+  const y = (e.clientY / window.innerHeight - 0.5) * 10;
+  hero.style.transform = `translate(${x}px, ${y}px)`;
+});
+</script>
+</body>
+</html>
